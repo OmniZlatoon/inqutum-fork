@@ -338,6 +338,8 @@ export interface MaintainerPolicySimulationRequest {
   selection?: SimulationRecordSelection;
   fixtureName?: SimulationFixtureName;
   maxExamples?: number;
+  /** Internal pagination hook: return every affected record for a bounded preview page to slice. */
+  includeAllAffectedRecords?: boolean;
   now?: Date;
 }
 
@@ -635,7 +637,9 @@ export function runMaintainerPolicySimulation(
   const currentPolicy = request.currentPolicy ?? DEFAULT_POLICY;
   const validatedProposal = validateSimulationPolicyInput(request.proposedPolicy, currentPolicy);
   const now = request.now ?? new Date();
-  const maxExamples = Math.min(Math.max(Math.trunc(request.maxExamples ?? 10), 1), 100);
+  const maxExamples = request.includeAllAffectedRecords
+    ? Math.max(request.invoices?.length ?? 0, request.fixtureName ? 10000 : 1)
+    : Math.min(Math.max(Math.trunc(request.maxExamples ?? 10), 1), 100);
 
   // Resolve source records & workflows without mutating caller references
   let sourceMode: 'live_records' | 'selected_records' | 'fixture' = 'live_records';

@@ -232,6 +232,19 @@ export interface PolicySimulationPreviewRequest {
   now?: Date;
 }
 
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => canonicalJson(item)).join(',')}]`;
+  }
+  if (value !== null && typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    return `{${Object.keys(record).sort().map((key) =>
+      `${JSON.stringify(key)}:${canonicalJson(record[key])}`
+    ).join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'null';
+}
+
 /** Summary counts extracted from the full simulation result. */
 export interface PolicySimulationSummary {
   schemaVersion: typeof POLICY_SIMULATION_SCHEMA_VERSION;
@@ -369,6 +382,7 @@ export function runPolicySimulationPreview(
     selection: request.selection,
     fixtureName: request.fixtureName,
     maxExamples: 10_000, // generous upper bound; the engine caps at the actual count
+    includeAllAffectedRecords: true,
     now: request.now,
   };
 
@@ -381,7 +395,7 @@ export function runPolicySimulationPreview(
   // Build proposal and data digests for cursor binding.
   const proposalDigest = crypto
     .createHash('sha256')
-    .update(JSON.stringify(request.proposedPolicy))
+    .update(canonicalJson(request.proposedPolicy))
     .digest('hex');
   const dataDigest = full.inputDigestHex;
 

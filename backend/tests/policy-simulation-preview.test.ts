@@ -426,6 +426,25 @@ describe('policy-simulation-preview — pagination, policyDiff, drift & auth (#5
     );
   });
 
+  it('returns more than 100 affected records for bounded page slicing', () => {
+    const manyInvoices = Array.from({ length: 250 }, (_, i) =>
+      makeInvoice(i + 1, { amount: 501 + i }),
+    );
+    const page = runPolicySimulationPreview(
+      {
+        actor: MAINTAINER,
+        currentPolicy,
+        proposedPolicy: { maxAmount: 500 },
+        invoices: manyInvoices,
+        pageSize: 100,
+      },
+      SECRET,
+    );
+
+    assert.equal(page.pagination.totalAffectedRecords, 250);
+    assert.equal(page.records.length, 100);
+  });
+
   it('rejects out-of-bounds pageSize, offset beyond totalAffected, unauthorized actor, and invalid proposal', () => {
     assert.throws(
       () =>
@@ -510,15 +529,22 @@ describe('POST /api/ops/policy/simulate/preview HTTP route (#534)', () => {
   let server: Server;
   let base: string;
   let invoices: StoredInvoice[] = [];
+  let storageEnumerationAvailable = true;
+  let storageEnumerationThrows = false;
 
   before(async () => {
     const app = express();
     app.use(express.json());
     app.use('/api', (req, res, next) =>
       createOpsRouter({
-        storage: {
-          getAllInvoices: async () => invoices,
-        } as any,
+        storage: (storageEnumerationAvailable
+          ? {
+              getAllInvoices: async () => {
+                if (storageEnumerationThrows) throw new Error('connection reset');
+                return invoices;
+              },
+            }
+          : {}) as any,
         adminToken: ADMIN,
         approvals: null,
         capabilities: null,
@@ -592,6 +618,27 @@ describe('POST /api/ops/policy/simulate/preview HTTP route (#534)', () => {
     assert.equal(badCursor.body.code, 'INVALID_PREVIEW_CURSOR');
     assert.equal(badCursor.body.retryGuidance.retryable, true);
     assert.equal(badCursor.body.retryGuidance.action, 'RESTART_FROM_FIRST_PAGE');
+  });
+
+  it('fails closed with 503 when live storage cannot enumerate or read invoices', async () => {
+    storageEnumerationAvailable = false;
+    const unavailable = await post({
+      actor: MAINTAINER,
+      proposedPolicy: { maxAmount: 500 },
+    });
+    assert.equal(unavailable.status, 503);
+    assert.equal(unavailable.body.code, 'PREVIEW_STORAGE_UNAVAILABLE');
+
+    storageEnumerationAvailable = true;
+    storageEnumerationThrows = true;
+    const failed = await post({
+      actor: MAINTAINER,
+      proposedPolicy: { maxAmount: 500 },
+    });
+    assert.equal(failed.status, 503);
+    assert.equal(failed.body.code, 'PREVIEW_STORAGE_UNAVAILABLE');
+
+    storageEnumerationThrows = false;
   });
 
   it('enforces maintainer role (403) and policy validation (400) over HTTP', async () => {

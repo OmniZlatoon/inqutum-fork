@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import type { JobStore } from '../jobs/job-types';
-import type { InvoiceStorage } from '../storage/invoice-storage';
+import type { InvoiceStorage, StoredInvoice } from '../storage/invoice-storage';
 import { metrics } from '../observability/telemetry';
 import { apiFailure } from '../types/api';
 import { buildOpsHealthReport } from '../ops/ops-health';
@@ -1891,10 +1891,25 @@ export function createOpsRouter(options: OpsRouterOptions): Router {
   router.post('/ops/policy/simulate/preview', admin, async (req, res, next) => {
     try {
       const parsed = parsePolicySimulationPreviewRequest(req.body, loadPolicy());
-      const invoices =
-        parsed.fixtureName || !options.storage.getAllInvoices
-          ? []
-          : await options.storage.getAllInvoices();
+      let invoices: StoredInvoice[] = [];
+      if (!parsed.fixtureName) {
+        if (!options.storage.getAllInvoices) {
+          throw new PolicyPreviewError(
+            'PREVIEW_STORAGE_UNAVAILABLE',
+            'Storage cannot enumerate invoices, so impact cannot be evaluated',
+            503,
+          );
+        }
+        try {
+          invoices = await options.storage.getAllInvoices();
+        } catch {
+          throw new PolicyPreviewError(
+            'PREVIEW_STORAGE_UNAVAILABLE',
+            'Storage could not enumerate invoices, so impact cannot be evaluated',
+            503,
+          );
+        }
+      }
       const workflows = options.jobs ? (await options.jobs.list({ limit: 1000 })).jobs : [];
       const page = runPolicySimulationPreview(
         {

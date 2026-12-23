@@ -92,5 +92,8 @@ For large datasets, `POST /api/ops/policy/simulate/preview` layers keyset-pagina
 - **Dataset-Drift & Cross-Proposal Protection**: If underlying invoices/workflows change mid-pagination or a cursor is reused against a different proposal, the endpoint rejects the stale cursor with HTTP `400`, `code: "INVALID_PREVIEW_CURSOR"`, and structured `retryGuidance` (`{ retryable: true, action: "RESTART_FROM_FIRST_PAGE", reason }`).
 - **Actor Authorization**: Requires both the admin bearer token (`Authorization: Bearer <JOBS_ADMIN_TOKEN>`) and an authorized `actor.role` (`maintainer` or `admin`); non-maintainer roles fail closed with HTTP `403` (`POLICY_SIMULATION_FORBIDDEN`).
 - **Read-Only Invariant**: Pre- and post-simulation SHA-256 dataset digests are verified on every page (`summary.readOnlyVerified === true`).
+- **Full Dataset Totals**: The simulation keeps the complete affected-record count and does not truncate totals at the preview page size. A page may contain at most 100 records.
+- **Storage Failure**: Live-record previews fail closed. Unsupported enumeration or a storage read failure returns HTTP `503` with `PREVIEW_STORAGE_UNAVAILABLE`; it is never reported as a no-impact simulation. Named fixtures do not require live invoice enumeration.
+- **Retry and Recovery**: Retrying with the same signed cursor and unchanged dataset returns the same page. If a cursor is rejected because of tampering or dataset drift, restart from the first page; no rollback or write is required because simulation is read-only.
 
 
